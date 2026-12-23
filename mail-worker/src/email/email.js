@@ -12,6 +12,7 @@ import userService from '../service/user-service';
 import telegramService from '../service/telegram-service';
 import aiService from '../service/ai-service';
 import webhookService from '../service/webhook-service';
+import userNotifyService from '../service/user-notify-service';
 import { notifyMailWs } from '../websocket/notify';
 
 export async function email(message, env, ctx) {
@@ -163,6 +164,10 @@ export async function email(message, env, ctx) {
 
 		// 有账号才推个人收件箱；无人收件（无 account / userId=0）只推全部邮件。
 		notifyMailWs(env, ctx, emailRow);
+
+		// 个人收件提醒（Bark / ntfy / Telegram / Webhook）：放在转发规则检查之前，
+		// 规则只限制全局转发，不管个人提醒；内部挂到 waitUntil 上，失败不影响收信。
+		userNotifyService.notifyUserMail({ env }, emailRow, ctx);
 
 		if (ruleType === settingConst.ruleType.RULE) {
 			if (!emailService.matchForwardRule({

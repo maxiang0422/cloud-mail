@@ -151,6 +151,21 @@ export const settingConst = {
 	}
 }
 
+// 个人收件提醒通道：与 tgBotStatus / webhookStatus 一样，0 = 开启，1 = 关闭。
+export const notifyConst = {
+	status: {
+		OPEN: 0,
+		CLOSE: 1,
+	},
+	channel: {
+		BARK: 'bark',
+		NTFY: 'ntfy',
+		TELEGRAM: 'telegram',
+		WEBHOOK: 'webhook',
+		NOTIFYME: 'notifyme',
+	}
+}
+
 export const verifyRecordType = {
 	REG: 0,
 	ADD: 1,

@@ -233,6 +233,15 @@
                 </div>
               </div>
               <div class="setting-item">
+                <div><span>{{ $t('barkServer') }}</span></div>
+                <div class="forward">
+                  <span>{{ setting.barkServer || 'api.day.app' }}</span>
+                  <el-button class="opt-button" size="small" type="primary" @click="openBarkSetting">
+                    <Icon icon="fluent:settings-48-regular" width="18" height="18"/>
+                  </el-button>
+                </div>
+              </div>
+              <div class="setting-item">
                 <div><span>{{ $t('otherEmail') }}</span></div>
                 <div class="forward">
                   <span>{{ setting.forwardStatus === 0 ? $t('enabled') : $t('disabled') }}</span>
@@ -630,6 +639,29 @@
         </template>
       </el-dialog>
       <el-dialog
+          v-model="barkSettingShow"
+          class="forward-dialog"
+      >
+        <template #header>
+          <div class="forward-head">
+            <span class="forward-set-title">{{ $t('barkServer') }}</span>
+            <el-tooltip effect="dark" :content="$t('barkServerDesc')">
+              <Icon class="warning" icon="fe:warning" width="18" height="18"/>
+            </el-tooltip>
+          </div>
+        </template>
+        <div class="forward-set-body">
+          <el-input placeholder="https://api.day.app" v-model="barkServer" @keyup.enter="barkServerSave"></el-input>
+        </div>
+        <template #footer>
+          <div class="dialog-footer">
+            <el-button :loading="settingLoading" type="primary" @click="barkServerSave">
+              {{ $t('save') }}
+            </el-button>
+          </div>
+        </template>
+      </el-dialog>
+      <el-dialog
           v-model="thirdEmailShow"
           class="forward-dialog"
       >
@@ -964,6 +996,7 @@ const autoCleanShow = ref(false)
 const aiCodeFilterShow = ref(false)
 const turnstileShow = ref(false)
 const tgSettingShow = ref(false)
+const barkSettingShow = ref(false)
 const noticePopupShow = ref(false)
 const thirdEmailShow = ref(false)
 const webhookShow = ref(false)
@@ -1054,6 +1087,7 @@ const tgBotStatus = ref(0)
 const tgBotToken = ref('')
 const forwardEmail = ref([])
 const forwardStatus = ref(0)
+const barkServer = ref('')
 const webhookUrl = ref('')
 const webhookStatus = ref(1)
 const webhookRetry = ref(0)
@@ -1267,6 +1301,18 @@ function openThirdEmailSetting() {
     forwardEmail.value.push(...list)
   }
   thirdEmailShow.value = true
+}
+
+function openBarkSetting() {
+  barkServer.value = setting.value.barkServer || ''
+  barkSettingShow.value = true
+}
+
+function barkServerSave() {
+  const form = {
+    barkServer: barkServer.value.trim() ? toOssDomain(barkServer.value.trim()) : ''
+  }
+  editSetting(form)
 }
 
 function openWebhookSetting() {

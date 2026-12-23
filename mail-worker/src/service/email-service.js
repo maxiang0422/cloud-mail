@@ -24,6 +24,7 @@ import account from "../entity/account";
 import { att } from '../entity/att';
 import telegramService from './telegram-service';
 import webhookService from './webhook-service';
+import userNotifyService from './user-notify-service';
 import forwardMime from '../utils/forward-mime';
 import verifyUtils from '../utils/verify-utils';
 import { notifyMailWsFromContext } from '../websocket/notify';
@@ -1094,6 +1095,12 @@ const emailService = {
 	async forwardOnSiteEmail(c, emailRowList, { sendParams }) {
 
 		const { tgBotStatus, tgChatId, forwardStatus, forwardEmail, webhookStatus, webhookUrl, webhookRetry, webhookSecret, ruleEmail, ruleType } = await settingService.query(c);
+
+		// 个人收件提醒：放在转发规则过滤之前，规则只限制全局转发，不管个人提醒。
+		// 内部挂到 executionCtx.waitUntil 上，失败不影响站内发信。
+		for (const emailRow of emailRowList) {
+			userNotifyService.notifyUserMail(c, emailRow);
+		}
 
 		if (ruleType === settingConst.ruleType.RULE) {
 			const userIds = [...new Set(emailRowList.map(row => row.userId).filter(Boolean))];

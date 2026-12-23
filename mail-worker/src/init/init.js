@@ -16,7 +16,42 @@ const dbInit = {
 		await this.v3_4DB(c);
 		await this.v3_5DB(c);
 		await this.v3_6DB(c);
+		await this.v3_7DB(c);
 		await userService.initAdmin(c);
+	},
+
+	// 个人收件提醒：新建 user_notify_channel 表，一个用户可配多个通道，一行一个通道；
+	// setting 表加 bark_server，Bark 推送服务器由管理员全局配置。
+	async v3_7DB(c) {
+		try {
+			await c.env.db.prepare(`ALTER TABLE setting ADD COLUMN bark_server TEXT NOT NULL DEFAULT '';`).run();
+		} catch (e) {
+			console.warn(`sql skip:${e.message}`);
+		}
+
+		try {
+			await c.env.db.prepare(`
+				CREATE TABLE IF NOT EXISTS user_notify_channel (
+					channel_id INTEGER PRIMARY KEY AUTOINCREMENT,
+					user_id INTEGER NOT NULL,
+					channel TEXT NOT NULL,
+					status INTEGER NOT NULL DEFAULT 1,
+					config TEXT NOT NULL DEFAULT '{}',
+					create_time TEXT DEFAULT CURRENT_TIMESTAMP,
+					update_time TEXT
+				)
+			`).run();
+			await c.env.db.prepare(`
+				CREATE UNIQUE INDEX IF NOT EXISTS idx_user_notify_channel_user_channel
+				ON user_notify_channel(user_id, channel)
+			`).run();
+			await c.env.db.prepare(`
+				CREATE INDEX IF NOT EXISTS idx_user_notify_channel_user
+				ON user_notify_channel(user_id)
+			`).run();
+		} catch (e) {
+			console.warn(`sql skip:${e.message}`);
+		}
 	},
 
 	async v3_6DB(c) {

@@ -12,3 +12,20 @@ export function userDelete() {
     return http.delete('/my/delete')
 }
 
+// 个人收件提醒（Bark / ntfy / Telegram / Webhook）：
+// GET 返回 [{ channel, status, config }]，status 0 = 开启、1 = 关闭，
+// 密钥字段是脱敏过的，提交时留空或原样返回都表示不改。
+export function notifyQuery() {
+    return http.get('/my/notify')
+}
+
+export function notifySave(channels) {
+    return http.put('/my/notify', {channels})
+}
+
+// 给单个通道发一条测试提醒，config 不传就用已存的。
+// 返回 { ok, error }，ok 为 false 时 error 是失败原因。
+export function notifyTest(channel, config) {
+    return http.post('/my/notify/test', {channel, config})
+}
+
