@@ -84,7 +84,29 @@ function showNotice(data) {
 onMounted(() => {
   window.addEventListener('resize', handleResize)
   handleResize()
+  showBootNotice()
 })
+
+// 每次打开邮箱网页（主页 / /inbox）都弹一次公告，站内切回 inbox 不重复。
+// layout 只在整页加载时挂载一次，站内跳转只换里面的子页面，不会重新挂载，
+// 所以用它做触发点正好区分“打开页面”和“站内切回”。
+function showBootNotice() {
+  if (uiStore.noticeShown || route.name !== 'email') {
+    return
+  }
+  // 设置可能还没回来（登录时先跳页面、设置随后才到）：等 notice 字段出现再弹。
+  if (settingStore.settings.notice === undefined) {
+    const stop = watch(() => settingStore.settings.notice, (value) => {
+      if (value !== undefined) {
+        stop()
+        showBootNotice()
+      }
+    })
+    return
+  }
+  uiStore.noticeShown = true
+  uiStore.showNotice()
+}
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', handleResize)

@@ -6,6 +6,8 @@ export const useUiStore = defineStore('ui', {
         accountShow: false,
         backgroundLoading: true,
         changeNotice: 0,
+        // 本次打开页面时公告是否已弹过（不持久化，刷新/新开标签页后重新弹）。
+        noticeShown: false,
         writerRef: null,
         changePreview: 0,
         previewData: {},

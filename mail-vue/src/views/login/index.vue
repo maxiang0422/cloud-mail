@@ -510,7 +510,7 @@ async function saveToken(token) {
     router.addRoute('layout', routerData);
   });
   await router.replace({name: 'layout'})
-  uiStore.showNotice()
+  // 登录后的公告改由 layout 挂载时统一弹一次（showBootNotice），这里不再单独弹，避免弹两次。
   oauthLoading.value = false;
   bindLoading.value = false;
 }
