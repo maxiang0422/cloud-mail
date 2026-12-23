@@ -87,9 +87,49 @@ onMounted(() => {
   showBootNotice()
 })
 
-// 每次打开邮箱网页（主页 / /inbox）都弹一次公告，站内切回 inbox 不重复。
+// 公告每天只弹一次：打开邮箱网页（主页 / /inbox）时弹，站内切回 inbox 不重复，
+// 当天已经弹过就不再弹；但公告内容一换，当天也要重新弹一次。
 // layout 只在整页加载时挂载一次，站内跳转只换里面的子页面，不会重新挂载，
 // 所以用它做触发点正好区分“打开页面”和“站内切回”。
+// 记录存在浏览器本地（localStorage），按“当天日期 + 公告内容”记，
+// 换浏览器/换电脑会再弹一次，这是本地记录的固有限制。
+const NOTICE_SHOWN_KEY = 'noticeShown'
+
+function noticeHash(title, content) {
+  const text = `${title || ''}\n${content || ''}`
+  let hash = 5381
+  for (let i = 0; i < text.length; i++) {
+    hash = ((hash << 5) + hash + text.charCodeAt(i)) >>> 0
+  }
+  return hash.toString(36)
+}
+
+function noticeShownToday() {
+  try {
+    const record = JSON.parse(localStorage.getItem(NOTICE_SHOWN_KEY) || 'null')
+    if (!record) {
+      return false
+    }
+    const today = new Date()
+    const dateKey = `${today.getFullYear()}-${today.getMonth() + 1}-${today.getDate()}`
+    return record.date === dateKey && record.hash === noticeHash(settingStore.settings.noticeTitle, settingStore.settings.noticeContent)
+  } catch (e) {
+    return false
+  }
+}
+
+function markNoticeShown() {
+  try {
+    const today = new Date()
+    localStorage.setItem(NOTICE_SHOWN_KEY, JSON.stringify({
+      date: `${today.getFullYear()}-${today.getMonth() + 1}-${today.getDate()}`,
+      hash: noticeHash(settingStore.settings.noticeTitle, settingStore.settings.noticeContent)
+    }))
+  } catch (e) {
+    // 本地存不了也不影响弹公告，只是下次打开可能重复弹。
+  }
+}
+
 function showBootNotice() {
   if (uiStore.noticeShown || route.name !== 'email') {
     return
@@ -104,7 +144,12 @@ function showBootNotice() {
     })
     return
   }
+  // 公告关掉了就不记，下次打开也不弹；当天已弹过且内容没变，也不弹。
+  if (settingStore.settings.notice === 1 || noticeShownToday()) {
+    return
+  }
   uiStore.noticeShown = true
+  markNoticeShown()
   uiStore.showNotice()
 }
 
