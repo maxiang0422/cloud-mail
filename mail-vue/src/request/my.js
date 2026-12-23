@@ -29,3 +29,9 @@ export function notifyTest(channel, config) {
     return http.post('/my/notify/test', {channel, config})
 }
 
+// 写信时收件人联想：按输入在库里找联系人（往来邮件地址 + 站内用户）。
+// 返回 [{ email, name }]，按最近往来排序。
+export function contactSuggest(q) {
+    return http.get('/my/contacts', {params: {q}})
+}
+

@@ -1,6 +1,7 @@
 import app from '../hono/hono';
 import userService from '../service/user-service';
 import userNotifyService from '../service/user-notify-service';
+import contactService from '../service/contact-service';
 import result from '../model/result';
 import userContext from '../security/user-context';
 
@@ -28,6 +29,13 @@ app.post('/my/notify/test', async (c) => {
 	const { channel, config } = await c.req.json();
 	const testResult = await userNotifyService.test(c, userContext.getUserId(c), channel, config);
 	return c.json(result.ok(testResult));
+});
+
+// 写信时收件人联想：按输入在库里找联系人（往来邮件地址 + 站内用户），
+// 返回 [{ email, name }]，按最近往来排序，最多 10 条。
+app.get('/my/contacts', async (c) => {
+	const list = await contactService.suggest(c, userContext.getUserId(c), c.req.query('q'));
+	return c.json(result.ok(list));
 });
 
 app.put('/my/resetPassword', async (c) => {

@@ -31,9 +31,9 @@
               >
                 <el-option
                     v-for="item in selectRecipientList"
-                    :key="item"
-                    :label="item"
-                    :value="item"
+                    :key="item.value"
+                    :label="item.label"
+                    :value="item.value"
                     style="color: #999896;"
                 />
               </el-select>
@@ -61,9 +61,9 @@
               >
                 <el-option
                     v-for="item in ccSuggestList"
-                    :key="item"
-                    :label="item"
-                    :value="item"
+                    :key="item.value"
+                    :label="item.label"
+                    :value="item.value"
                     style="color: #999896;"
                 />
               </el-select>
@@ -89,9 +89,9 @@
               >
                 <el-option
                     v-for="item in bccSuggestList"
-                    :key="item"
-                    :label="item"
-                    :value="item"
+                    :key="item.value"
+                    :label="item.label"
+                    :value="item.value"
                     style="color: #999896;"
                 />
               </el-select>
@@ -168,6 +168,7 @@ import {h, nextTick, onMounted, onUnmounted, reactive, ref, toRaw, computed} fro
 import {Icon} from "@iconify/vue";
 import {useUserStore} from "@/store/user.js";
 import {emailSend} from "@/request/email.js";
+import {contactSuggest} from "@/request/my.js";
 import {isEmail} from "@/utils/verify-utils.js";
 import {useAccountStore} from "@/store/account.js";
 import {useEmailStore} from "@/store/email.js";
@@ -345,9 +346,55 @@ function suggestChange(target, value) {
   form[suggestFieldMap[target]].push(value)
 }
 
+const suggestTimer = { receive: null, cc: null, bcc: null }
+const suggestSeq = { receive: 0, cc: 0, bcc: 0 }
+
 function updateSuggest(target, value) {
   const field = suggestFieldMap[target]
-  const list = writerStore.sendRecipientRecord.filter(item => value && !form[field].includes(item) && item.startsWith(value)).slice(0, 10)
+  const keyword = String(value || '').trim()
+  // 先马上给本地发件记录里的匹配（以前的行为，只是开头匹配改成包含匹配），
+  // 再防抖查库里的联系人，两边合并去重后刷新下拉。
+  const local = keyword
+      ? writerStore.sendRecipientRecord
+          .filter(item => !form[field].includes(item) && item.toLowerCase().includes(keyword.toLowerCase()))
+          .slice(0, 10)
+          .map(item => ({ label: item, value: item }))
+      : []
+  applySuggestList(target, local)
+
+  clearTimeout(suggestTimer[target])
+  if (!keyword) {
+    return
+  }
+  suggestTimer[target] = setTimeout(async () => {
+    const seq = ++suggestSeq[target]
+    let remote = []
+    try {
+      const res = await contactSuggest(keyword)
+      remote = (res || []).map(item => ({
+        label: item.name ? `${item.name} <${item.email}>` : item.email,
+        value: item.email
+      }))
+    } catch (e) {
+      // 查库失败不影响写信，只用本地记录联想。
+      remote = []
+    }
+    // 丢掉过期的返回，免得先输的慢返回盖掉后输的结果。
+    if (seq !== suggestSeq[target]) {
+      return
+    }
+    const seen = new Set(remote.map(item => item.value.toLowerCase()))
+    const merged = [...remote]
+    for (const item of local) {
+      if (!seen.has(item.value.toLowerCase())) {
+        merged.push(item)
+      }
+    }
+    applySuggestList(target, merged.slice(0, 10))
+  }, 250)
+}
+
+function applySuggestList(target, list) {
   suggestListMap[target].value = list
 
   if (!suggestOpen[target] && list.length > 0) {
