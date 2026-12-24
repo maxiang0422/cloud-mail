@@ -1,5 +1,6 @@
 import domainUtils from '../utils/domain-uitls';
 import BizError from '../error/biz-error';
+import { isValidAesKey } from './user-notify-crypto';
 
 // 注意：这里不用 ../const/entity-const（它 import 了 verify-record-service，
 // 会把 drizzle 等依赖链带进来），所以通道名和开关值在这里各写一份，
@@ -16,12 +17,13 @@ export const NOTIFY_STATUS = { OPEN: 0, CLOSE: 1 };
 
 // 各通道配置里算密钥的字段：读接口只返回脱敏后的值，前端留空或原样提交都表示“不改”。
 const SECRET_FIELDS = {
-	bark: ['key'],
+	bark: ['key', 'encryptKey'],
 	ntfy: ['token'],
 	telegram: [],
 	webhook: ['secret'],
-	// NotifyMe 的 uuid 就是推送凭证，拿到它就能往这个用户推消息，按密钥脱敏。
-	notifyme: ['uuid']
+	// NotifyMe 的 uuid 就是推送凭证，拿到它就能往这个用户推消息，按密钥脱敏；
+	// encryptKey 是加密推送的密钥，同样不能明文回显。
+	notifyme: ['uuid', 'encryptKey']
 };
 
 function maskValue(value) {
@@ -103,11 +105,17 @@ export function validateChannelConfig(channel, config, enabled) {
 	if (channel === 'bark') {
 		// Bark 只存用户自己的 key；推送服务器是全局的，由管理员在系统设置里配
 		// （setting.barkServer，为空时用官方 https://api.day.app），不在这里校验。
+		// encryptKey 是加密推送的密钥（Bark App → 推送加密里设置的那个）：
+		// 填了就走加密推送（AES-CBC，密钥 16/24/32 字节），留空则明文推送。
 		const normalized = {
-			key: String(raw.key || '').trim()
+			key: String(raw.key || '').trim(),
+			encryptKey: String(raw.encryptKey || '').trim()
 		};
 		if (enabled && !/^[A-Za-z0-9_-]{8,64}$/.test(normalized.key)) {
 			throw new BizError('Bark key 不正确，请在 Bark App 里复制');
+		}
+		if (normalized.encryptKey && !isValidAesKey(normalized.encryptKey)) {
+			throw new BizError('Bark 加密密钥长度不对，应为 16、24 或 32 个字节（对应 AES-128/192/256），请与 Bark App 里设置的一致');
 		}
 		return normalized;
 	}
@@ -142,14 +150,16 @@ export function validateChannelConfig(channel, config, enabled) {
 	}
 
 	if (channel === 'notifyme') {
-		// NotifyMe（https://notifyme.521933.xyz/quick_use）：
-		// GET {server}/?uuid=...&title=...&body=...&group=...&bigText=false，
-		// 返回 JSON 里 isSuccess 为 true 表示成功。server 默认为文档里的
+		// NotifyMe（https://notifyme.521933.xyz/quick_use + 进阶文档）：
+		// POST {server}，体是 buildNotifyMePayload 拼的 JSON；server 默认为文档里的
 		// https://notifyme-server.wzn556.top，自部署就填自己的地址。
+		// encryptKey 是加密推送的密钥（NotifyMe App 设置里的 AesKey）：
+		// 填了就只加密标题和正文（AES/CBC/PKCS5Padding），留空则明文推送。
 		const normalized = {
 			server: normalizeServerUrl(raw.server, 'https://notifyme-server.wzn556.top'),
 			uuid: String(raw.uuid || '').trim(),
-			group: String(raw.group || '').trim()
+			group: String(raw.group || '').trim(),
+			encryptKey: String(raw.encryptKey || '').trim()
 		};
 		if (!isHttpUrl(normalized.server)) {
 			throw new BizError('NotifyMe 服务器地址不正确');
@@ -159,6 +169,9 @@ export function validateChannelConfig(channel, config, enabled) {
 		}
 		if (normalized.group.length > 64) {
 			throw new BizError('NotifyMe 分组名称太长');
+		}
+		if (normalized.encryptKey && !isValidAesKey(normalized.encryptKey)) {
+			throw new BizError('NotifyMe 加密密钥（AesKey）长度不对，应为 16、24 或 32 个字节，请与 NotifyMe App 设置里的一致');
 		}
 		return normalized;
 	}
@@ -192,16 +205,32 @@ export function isNoSuchTableError(e) {
 	return text.includes('no such table');
 }
 
-// 拼 NotifyMe 的推送地址：GET 请求，参数放 URL 里，中文由 URLSearchParams 编码。
-export function buildNotifyMeUrl(config, title, body) {
-	const params = new URLSearchParams({
-		uuid: config.uuid,
+// 拼 NotifyMe 的 POST 请求体（官方进阶文档）：
+// actionType "1" + action 填邮箱地址，点通知直接进邮箱；不填地址时 actionType "0"（只打开 NotifyMe）。
+// encrypted 为 { iv } 时 title/body 已经是 AES-CBC 加密后的 base64，iv 一起发过去解密。
+export function buildNotifyMePayload(config, title, body, url, encrypted) {
+	const data = {
 		title,
 		body,
 		group: config.group || '',
-		bigText: 'false'
-	});
-	return `${config.server}/?${params.toString()}`;
+		bigText: false,
+		id: '0',
+		encryption: !!encrypted,
+		invisible: false,
+		actionType: url ? '1' : '0',
+		action: url || ''
+	};
+	if (encrypted) {
+		data.iv = encrypted.iv;
+	}
+	return {
+		data: {
+			uuid: config.uuid,
+			ttl: 86400,
+			priority: 'high',
+			data
+		}
+	};
 }
 
 // 提醒内容只含发件人、主题和验证码，不含正文和附件，不往第三方推送服务送全文。

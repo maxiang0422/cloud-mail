@@ -13,12 +13,13 @@ import {
 	NOTIFY_CHANNELS,
 	validateChannelConfig,
 	buildNotifyContent,
-	buildNotifyMeUrl,
+	buildNotifyMePayload,
 	maskConfig,
 	unmaskConfig,
 	parseConfig,
 	isNoSuchTableError
 } from './user-notify-channels';
+import { encryptAesCbcBase64, randomAsciiIv } from './user-notify-crypto';
 
 // 个人收件提醒：用户在个人设置页自己配 Bark / ntfy / Telegram / Webhook / NotifyMe，
 // 收到属于自己的邮件时按他开的通道推送。推送失败只记日志，绝不能影响收信。
@@ -33,10 +34,14 @@ import {
 const FETCH_TIMEOUT_MS = 8000;
 
 function clickUrl(setting) {
-	if (!setting?.customDomain) {
-		return '';
+	if (setting?.customDomain) {
+		return domainUtils.toOssDomain(setting.customDomain);
 	}
-	return domainUtils.toOssDomain(setting.customDomain);
+	// 没配自定义域名时用第一个邮件域名（domainList 里是 '@domain' 的形式）。
+	const first = (setting?.domainList || [])
+		.map(item => String(item || '').replace(/^@/, '').trim())
+		.find(Boolean);
+	return first ? `https://${first}` : '';
 }
 
 async function fetchJson(url, options) {
@@ -62,13 +67,24 @@ function barkServerUrl(setting) {
 }
 
 async function sendBark(config, title, body, url, server) {
-	const payload = {
-		device_key: config.key,
-		title,
-		body
-	};
-	if (url) {
-		payload.url = url;
+	const payload = { device_key: config.key };
+	if (config.encryptKey) {
+		// 加密推送（Bark 官方文档）：把推送参数拼成 JSON，用 App 里配的密钥 AES-CBC 加密，
+		// 密文放 ciphertext，随机 IV 放 iv；服务器和 APNs 都看不到明文。
+		const inner = { title, body, sound: 'newsflash' };
+		if (url) {
+			inner.url = url;
+		}
+		const iv = randomAsciiIv();
+		payload.ciphertext = await encryptAesCbcBase64(config.encryptKey, iv, JSON.stringify(inner));
+		payload.iv = iv;
+	} else {
+		payload.title = title;
+		payload.body = body;
+		payload.sound = 'newsflash';
+		if (url) {
+			payload.url = url;
+		}
 	}
 	await fetchJson(`${server}/push`, {
 		method: 'POST',
@@ -144,17 +160,31 @@ async function sendWebhook(source, config, email) {
 	await webhookService.sendEmail(source, email, config.url, config.retry, config.secret);
 }
 
-async function sendNotifyMe(config, title, body) {
-	const res = await fetch(buildNotifyMeUrl(config, title, body), {
-		method: 'GET',
+async function sendNotifyMe(config, title, body, url) {
+	let finalTitle = title;
+	let finalBody = body;
+	let encrypted = null;
+	if (config.encryptKey) {
+		// 加密推送（NotifyMe 官方文档）：AES/CBC/PKCS5Padding，只加密标题和正文，
+		// 每条消息一个随机 IV；App 用设置里的 AesKey 解密。
+		const iv = randomAsciiIv();
+		finalTitle = await encryptAesCbcBase64(config.encryptKey, iv, title);
+		finalBody = await encryptAesCbcBase64(config.encryptKey, iv, body);
+		encrypted = { iv };
+	}
+	const payload = buildNotifyMePayload(config, finalTitle, finalBody, url, encrypted);
+	const res = await fetch(config.server, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify(payload),
 		signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
 	});
 	if (!res.ok) {
 		throw new Error(`status: ${res.status} response: ${(await res.text()).slice(0, 200)}`);
 	}
-	// 文档约定：返回 JSON 里 isSuccess 为 true 才算成功。
+	// POST 接口的返回不保证有 isSuccess，只有明确写了 false 才算失败。
 	const data = await res.json().catch(() => null);
-	if (!data?.isSuccess) {
+	if (data && data.isSuccess === false) {
 		throw new Error(`NotifyMe 返回失败: ${JSON.stringify(data)?.slice(0, 200)}`);
 	}
 }
@@ -180,7 +210,7 @@ async function sendOne(source, channel, config, email, setting) {
 		return;
 	}
 	if (channel === notifyConst.channel.NOTIFYME) {
-		await sendNotifyMe(config, title, body);
+		await sendNotifyMe(config, title, body, url);
 		return;
 	}
 	throw new Error('未知的提醒通道');

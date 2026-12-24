@@ -72,6 +72,8 @@
         </div>
         <div class="notify-channel-desc">{{$t('barkDesc')}}</div>
         <el-input :placeholder="$t('barkKey')" v-model="notifyChannels.bark.config.key"/>
+        <el-input :placeholder="$t('barkEncryptKey')" v-model="notifyChannels.bark.config.encryptKey"/>
+        <div class="notify-channel-desc">{{$t('barkEncryptDesc')}}</div>
         <div class="notify-channel-actions">
           <el-button :loading="notifyTesting === 'bark'" @click="testNotify('bark')">{{$t('notifyTest')}}</el-button>
         </div>
@@ -98,6 +100,8 @@
         <el-input :placeholder="$t('notifyMeServer')" v-model="notifyChannels.notifyme.config.server"/>
         <el-input :placeholder="$t('notifyMeUuid')" v-model="notifyChannels.notifyme.config.uuid"/>
         <el-input :placeholder="$t('notifyMeGroup')" v-model="notifyChannels.notifyme.config.group"/>
+        <el-input :placeholder="$t('notifyMeEncryptKey')" v-model="notifyChannels.notifyme.config.encryptKey"/>
+        <div class="notify-channel-desc">{{$t('notifyMeEncryptDesc')}}</div>
         <div class="notify-channel-actions">
           <el-button :loading="notifyTesting === 'notifyme'" @click="testNotify('notifyme')">{{$t('notifyTest')}}</el-button>
         </div>
@@ -178,10 +182,10 @@ const langSelect = ref(settingStore.lang)
 // 个人收件提醒：status 0 = 开启、1 = 关闭（与系统设置里的开关约定一致）。
 // 密钥字段从后端回来是脱敏过的（带 ******），原样提交或留空都表示不改。
 const notifyChannels = reactive({
-  bark: { status: 1, config: { key: '' } },
+  bark: { status: 1, config: { key: '', encryptKey: '' } },
   ntfy: { status: 1, config: { server: 'https://ntfy.sh', topic: '', token: '' } },
   telegram: { status: 1, config: { chatId: '' } },
-  notifyme: { status: 1, config: { server: 'https://notifyme-server.wzn556.top', uuid: '', group: '' } },
+  notifyme: { status: 1, config: { server: 'https://notifyme-server.wzn556.top', uuid: '', group: '', encryptKey: '' } },
   webhook: { status: 1, config: { url: '', secret: '', retry: 0 } },
 })
 const notifyLoading = ref(false)
