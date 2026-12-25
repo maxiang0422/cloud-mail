@@ -15,9 +15,9 @@ database_id = "a56cf05c-fe52-41c7-9f08-8b7ab381f602"		# D1 database id
 binding = "kv"			# KV binding name; do not change
 id = "d0b59e958ed14b21bec8fafa7c48610a"					# KV namespace id
 
-#[[r2_buckets]]
-#binding = "r2"			# R2 binding name; do not change
-#bucket_name = ""		# R2 bucket name
+[[r2_buckets]]
+binding = "r2"			# R2 binding name; do not change
+bucket_name = "maxiang-mail-attachments"		# R2 bucket name (附件直传用，需先在 Cloudflare R2 里创建同名 bucket)
 
 #[[send_email]]
 #name = "email"			# Cloudflare Email Sending; used first if configured

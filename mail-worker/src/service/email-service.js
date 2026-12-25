@@ -11,6 +11,7 @@ import emailUtils from '../utils/email-utils';
 import fileUtils from '../utils/file-utils';
 import { Resend } from 'resend';
 import attService from './att-service';
+import { checkExternalAttLimit } from './att-upload-service';
 import { parseHTML } from 'linkedom';
 import userService from './user-service';
 import roleService from './role-service';
@@ -546,6 +547,16 @@ const emailService = {
 		}
 		if (attachments.length > 10) {
 			throw new BizError(t('attLimit'));
+		}
+
+		// 站外发送时附件总大小受发信渠道限制（Cloudflare 25MiB / Resend 40MiB，编码后算），
+		// 超了渠道直接拒收，这里先拦下来给个明白的报错；站内互发不受这个限制。
+		if (!allInternal) {
+			const rawTotal = [...imageDataList, ...attachments].reduce((sum, item) => sum + (Number(item.size) || 0), 0);
+			const { exceeded, limitMiB } = checkExternalAttLimit(rawTotal, useCloudflareEmail);
+			if (exceeded) {
+				throw new BizError(t('externalAttTooLarge', { limit: limitMiB }));
+			}
 		}
 
 		if (!allInternal) {

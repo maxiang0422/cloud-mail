@@ -1,6 +1,7 @@
 import orm from '../entity/orm';
 import { att } from '../entity/att';
 import { and, eq, isNull, inArray, desc } from 'drizzle-orm';
+import BizError from '../error/biz-error';
 import r2Service from './r2-service';
 import constant from '../const/constant';
 import fileUtils from '../utils/file-utils';
@@ -165,8 +166,30 @@ const attService = {
 	async saveSendAtt(c, attList, userId, accountId, emailId) {
 
 		const attDataList = [];
+		const uploadList = [];
 
 		for (let att of attList) {
+			// 直传引用：文件已经由前端分片传到 R2 了，这里只登记 D1 记录；
+			// 先校验对象还在（草稿放久了、或上传后一直没发，对象可能已被定时清理删掉）。
+			if (att.key && !att.content) {
+				if (!att.key.startsWith(constant.ATTACHMENT_PREFIX)) {
+					throw new BizError('附件引用不正确');
+				}
+				const obj = c.env.r2 ? await c.env.r2.head(att.key) : null;
+				if (!obj) {
+					throw new BizError(`附件 ${att.filename || ''} 已过期或不存在，请重新添加`);
+				}
+				attDataList.push({
+					userId, accountId, emailId,
+					key: att.key,
+					size: obj.size || att.size || 0,
+					filename: att.filename,
+					mimeType: att.contentType || att.type || att.mimeType,
+					type: attConst.type.ATT
+				});
+				continue;
+			}
+			// 老路径：base64 内容（正文内嵌图、旧草稿、或其他客户端），解码后存 R2。
 			att.buff = fileUtils.base64ToUint8Array(att.content);
 			att.key = constant.ATTACHMENT_PREFIX + await fileUtils.getBuffHash(att.buff) + fileUtils.getExtFileName(att.filename);
 			const attData = { userId, accountId, emailId };
@@ -176,11 +199,12 @@ const attService = {
 			attData.mimeType = att.type;
 			attData.type = attConst.type.ATT;
 			attDataList.push(attData);
+			uploadList.push(att);
 		}
 
 		await orm(c).insert(att).values(attDataList).run();
 
-		for (let att of attList) {
+		for (let att of uploadList) {
 			await r2Service.putObj(c, att.key, att.buff, {
 				contentType: att.type,
 				contentDisposition: `attachment;filename=${att.filename}`

@@ -116,7 +116,7 @@
             <div class="att-item" v-for="(item,index) in form.attachments" :key="index">
               <Icon v-bind="getIconByName(item.filename)"/>
               <span class="att-filename">{{ item.filename }}</span>
-              <span class="att-size">{{ formatBytes(item.size) }}</span>
+              <span class="att-size">{{ item.uploading ? t('attUploading', { progress: item.progress }) : formatBytes(item.size) }}</span>
               <Icon style="cursor: pointer;" icon="material-symbols-light:close-rounded" @click="delAtt(index)"
                     width="22" height="22"/>
             </div>
@@ -172,7 +172,8 @@ import {contactSuggest} from "@/request/my.js";
 import {isEmail} from "@/utils/verify-utils.js";
 import {useAccountStore} from "@/store/account.js";
 import {useEmailStore} from "@/store/email.js";
-import {fileToBase64, formatBytes} from "@/utils/file-utils.js";
+import {formatBytes} from "@/utils/file-utils.js";
+import {uploadAttachment, MAX_ATT_SIZE} from "@/utils/att-upload.js";
 import {getIconByName} from "@/utils/icon-utils.js";
 import sendPercent from "@/components/send-percent/index.vue"
 import {toOssDomain} from "@/utils/convert.js";
@@ -488,12 +489,31 @@ function chooseFile() {
 
     for (const file of fileList) {
 
-      const size = file.size
-      const filename = file.name
-      const contentType = file.type
+      // 单个附件超过 100MB 直接拒掉，不用等传一半才失败。
+      if (file.size > MAX_ATT_SIZE) {
+        ElMessage({
+          message: t('attTooLargeMsg', { name: file.name }),
+          type: 'error',
+          plain: true,
+        })
+        continue
+      }
 
-      const content = await fileToBase64(file)
-      form.attachments.push({content, filename, size, contentType})
+      // 先占个位显示上传进度，传完再把 R2 引用换进去；失败就把占位删掉，让用户重新添加。
+      const item = { filename: file.name, size: file.size, contentType: file.type, uploading: true, progress: 0 }
+      form.attachments.push(item)
+
+      try {
+        const ref = await uploadAttachment(file, (p) => { item.progress = p })
+        Object.assign(item, { key: ref.key, filename: ref.filename, size: ref.size, contentType: ref.contentType, uploading: false })
+      } catch (err) {
+        form.attachments.splice(form.attachments.indexOf(item), 1)
+        ElMessage({
+          message: t('attUploadFailMsg', { name: file.name }),
+          type: 'error',
+          plain: true,
+        })
+      }
 
     }
 
@@ -535,6 +555,15 @@ async function sendEmail() {
   if (sending) {
     ElMessage({
       message: t('sendingErrorMsg'),
+      type: 'error',
+      plain: true,
+    })
+    return
+  }
+
+  if (form.attachments.some(item => item.uploading)) {
+    ElMessage({
+      message: t('attUploadingMsg'),
       type: 'error',
       plain: true,
     })
@@ -823,7 +852,9 @@ function close() {
     delete formData.attachments
     formData.createTime = dayjs().utc().format('YYYY-MM-DD HH:mm:ss');
     const draftId = await db.value.draft.add({...formData})
-    db.value.att.add({draftId, attachments: toRaw(form.attachments)})
+    // 只存已经传完的附件（有 R2 引用的，或老草稿里带 base64 内容的）；
+    // 正在上传的占位项没有 key，存进去也没用，等传完再说。
+    db.value.att.add({draftId, attachments: toRaw(form.attachments).filter(item => item.key || item.content)})
     draftStore.refreshList++
     show.value = false
     await nextTick(() => {
