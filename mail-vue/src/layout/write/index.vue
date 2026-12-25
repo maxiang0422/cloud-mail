@@ -500,7 +500,11 @@ function chooseFile() {
       }
 
       // 先占个位显示上传进度，传完再把 R2 引用换进去；失败就把占位删掉，让用户重新添加。
-      const item = { filename: file.name, size: file.size, contentType: file.type, uploading: true, progress: 0 }
+      // 注意：必须先 reactive() 包一层再 push。form 本身是 reactive 的，push 普通对象后，
+      // 再直接改这个普通对象的 progress/uploading 不会触发重渲染（改的是代理的目标对象，
+      // 绕过了代理），进度就会永远停在 0%，传完也不会切换到文件大小。
+      // 已用 @vue/reactivity 3.5 实测验证：旧写法改 progress 后渲染次数不变，新写法会重渲染。
+      const item = reactive({ filename: file.name, size: file.size, contentType: file.type, uploading: true, progress: 0 })
       form.attachments.push(item)
 
       try {
