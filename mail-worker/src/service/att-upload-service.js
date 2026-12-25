@@ -122,7 +122,7 @@ const attUploadService = {
 		if (!body || body.byteLength === 0) {
 			throw new BizError('分片内容为空');
 		}
-		const part = await r2.uploadPart(state.key, state.r2UploadId, partNumber, body);
+		const part = await r2.resumeMultipartUpload(state.key, state.r2UploadId).uploadPart(partNumber, body);
 		state.parts[partNumber] = part.etag;
 		await savePending(c, uploadKey, state);
 		return { partNumber, etag: part.etag };
@@ -143,7 +143,7 @@ const attUploadService = {
 		if (uploadedParts.length !== expected) {
 			throw new BizError(`分片不完整（已传 ${uploadedParts.length}/${expected} 片），请重新上传`);
 		}
-		await r2.completeMultipartUpload(state.key, state.r2UploadId, uploadedParts);
+		await r2.resumeMultipartUpload(state.key, state.r2UploadId).complete(uploadedParts);
 		await c.env.kv.delete(pendingKvKey(uploadKey));
 		return { key: state.key, filename: state.filename, size: state.size, mimeType: state.mimeType };
 	},
@@ -153,7 +153,7 @@ const attUploadService = {
 		const r2 = requireR2(c);
 		const state = await loadPending(c, uploadKey, userId);
 		try {
-			await r2.abortMultipartUpload(state.key, state.r2UploadId);
+			await r2.resumeMultipartUpload(state.key, state.r2UploadId).abort();
 		} catch (e) {
 			// 会话过期、multipart 已合并等情况不必报错，删 KV 记录即可。
 		}
@@ -189,7 +189,7 @@ const attUploadService = {
 				}
 				if (now - Number(state.createdAt || 0) > PENDING_TTL_SECONDS * 1000) {
 					try {
-						await c.env.r2.abortMultipartUpload(state.key, state.r2UploadId);
+						await c.env.r2.resumeMultipartUpload(state.key, state.r2UploadId).abort();
 					} catch (e) {}
 					await c.env.kv.delete(item.name);
 				}

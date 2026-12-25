@@ -5,6 +5,8 @@
 export const MAX_ATT_SIZE = 100 * 1024 * 1024 // 单个附件上限 100MB（站内互发）
 const CHUNK_SIZE = 8 * 1024 * 1024 // 每片 8MB（和后端 ATT_CHUNK_SIZE 保持一致）
 
+// VITE_BASE_URL 本身已以 /api 结尾（release 是 '/api'，dev/remote 是 '.../api'），
+// 所以下面拼路径时不要再加 /api，否则请求会变成 /api/api/att/... 没有路由。
 const baseUrl = (import.meta.env.VITE_BASE_URL || '').replace(/\/$/, '')
 
 function authHeaders() {
@@ -25,7 +27,7 @@ async function uploadPartWithRetry(uploadKey, partNumber, blob) {
   let lastError
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      return await apiJson(`${baseUrl}/api/att/upload/part`, {
+      return await apiJson(`${baseUrl}/att/upload/part`, {
         method: 'POST',
         headers: {
           ...authHeaders(),
@@ -43,7 +45,7 @@ async function uploadPartWithRetry(uploadKey, partNumber, blob) {
 }
 
 export async function uploadAttachment(file, onProgress) {
-  const init = await apiJson(`${baseUrl}/api/att/upload/init`, {
+  const init = await apiJson(`${baseUrl}/att/upload/init`, {
     method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -61,7 +63,7 @@ export async function uploadAttachment(file, onProgress) {
       await uploadPartWithRetry(uploadKey, partNumber, file.slice(start, end))
       onProgress && onProgress(Math.round((partNumber / totalParts) * 100))
     }
-    const ref = await apiJson(`${baseUrl}/api/att/upload/complete`, {
+    const ref = await apiJson(`${baseUrl}/att/upload/complete`, {
       method: 'POST',
       headers: { ...authHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ uploadKey }),
@@ -74,7 +76,7 @@ export async function uploadAttachment(file, onProgress) {
     }
   } catch (e) {
     // 传一半失败了，让后端把没传完的 multipart 取消掉，别占着 R2。
-    apiJson(`${baseUrl}/api/att/upload/abort`, {
+    apiJson(`${baseUrl}/att/upload/abort`, {
       method: 'POST',
       headers: { ...authHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ uploadKey }),
