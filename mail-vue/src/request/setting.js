@@ -13,7 +13,8 @@ export function websiteConfig() {
 }
 
 export function setBackground(background) {
-    return http.put('/setting/setBackground',{background})
+    // axios 全局没配超时，请求一直不回来时保存按钮会永远转圈；给 60 秒兜底，超时走拦截器的超时提示。
+    return http.put('/setting/setBackground',{background},{timeout: 60000})
 }
 
 export function deleteBackground() {

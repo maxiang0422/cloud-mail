@@ -971,7 +971,7 @@ import {debounce} from 'lodash-es'
 import {isDomain, isEmail, isIpUrl} from "@/utils/verify-utils.js";
 import loading from "@/components/loading/index.vue";
 import {getTextWidth} from "@/utils/text.js";
-import {fileToBase64} from "@/utils/file-utils.js"
+import {fileToBase64, compressImage} from "@/utils/file-utils.js"
 import {useI18n} from 'vue-i18n';
 import axios from "axios";
 
@@ -1637,6 +1637,11 @@ async function saveBackground() {
   let image = ''
 
   if (localUpShow.value) {
+    // 手机原图几 MB 到十几 MB，base64 后更大，慢网下传半天还可能卡住：
+    // 先压成 JPEG（1MB 以下的原图不动，见 compressImage 默认值），再传。压失败就用原图。
+    try {
+      backgroundFile = await compressImage(backgroundFile);
+    } catch { /* 用原图继续 */ }
     image = await fileToBase64(backgroundFile, true);
   } else {
     if (backgroundUrl.value && !backgroundUrl.value.startsWith('http')) {
@@ -1661,6 +1666,8 @@ async function saveBackground() {
     })
     localUpShow.value = false
     backgroundImage.value = ''
+  }).catch(() => {
+    // 报错已由 axios 拦截器弹提示，这里只收尾，不让它变成未处理的 rejection。
   }).finally(() => {
     settingLoading.value = false
   })

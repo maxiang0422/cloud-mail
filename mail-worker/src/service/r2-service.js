@@ -49,7 +49,16 @@ const r2Service = {
 		}
 
 		if (storageType === 'R2') {
-			return await c.env.r2.get(key);
+			const obj = await c.env.r2.get(key);
+			if (obj) {
+				return obj;
+			}
+			// R2 绑定之前上传的老对象（登录背景、旧内嵌图片等）还在 KV 里：
+			// R2 查不到就回落到 KV 查一次，否则这些老对象会一直 404。
+			if (c.env.kv) {
+				return await kvObjService.getObj(c, key);
+			}
+			return null;
 		}
 
 		if (storageType === 'S3') {
@@ -72,6 +81,10 @@ const r2Service = {
 			if (storageType === 'R2') {
 				const obj = await c.env.r2.get(key);
 				if (!obj) {
+					// 同 getObj：R2 绑定前的老对象还在 KV 里，回落查一次。
+					if (c.env.kv) {
+						return await kvObjService.getObj(c, key);
+					}
 					return null;
 				}
 				return new Response(obj.body, {
@@ -107,6 +120,10 @@ const r2Service = {
 
 		if (storageType === 'R2') {
 			await c.env.r2.delete(key);
+			// 同名老对象可能还在 KV 里（R2 绑定前上传的），一并删掉，免得留垃圾。
+			if (c.env.kv) {
+				await kvObjService.deleteObj(c, key);
+			}
 		}
 
 		if (storageType === 'S3'){

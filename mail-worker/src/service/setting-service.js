@@ -177,7 +177,9 @@ const settingService = {
 
 		let { background } = params
 
-		await this.deleteBackground(c);
+		// 先记住旧背景，再传新图，传好了才删旧图、写设置。
+		// 以前是先删旧图再传新图，上传一半失败会把原来的背景也丢掉（登录背景不见就是这么来的）。
+		const { background: oldBackground } = await this.query(c);
 
 		if (background && !background.startsWith('http')) {
 
@@ -193,6 +195,10 @@ const settingService = {
 				contentDisposition: `inline; filename="${file.name}"`
 			});
 
+		}
+
+		if (oldBackground && oldBackground !== background && !oldBackground.startsWith('http')) {
+			await r2Service.delete(c, oldBackground);
 		}
 
 		await orm(c).update(setting).set({ background }).run();
